@@ -29,7 +29,7 @@ jobs:
             exit 1
           fi
 
-      - name: Patch AndroidManifest.xml
+      - name: Patch AndroidManifest.xml and app/build.gradle.kts
         run: |
           MANIFEST="${PROJECT_DIR:-.}/app/src/main/AndroidManifest.xml"
           if ! grep -q 'xmlns:tools=' "$MANIFEST"; then
@@ -38,6 +38,10 @@ jobs:
           if ! grep -q 'tools:replace=' "$MANIFEST"; then
             sed -i 's|android:theme="@style/Theme.TelegramHubMobile">|android:theme="@style/Theme.TelegramHubMobile" tools:replace="android:allowBackup,android:label">|' "$MANIFEST"
           fi
+
+          GRADLE_FILE="${PROJECT_DIR:-.}/app/build.gradle.kts"
+          sed -i 's/3\.12/3.11/g' "$GRADLE_FILE"
+          sed -i '/--only-binary/d' "$GRADLE_FILE"
 
       - name: Set up Python
         uses: actions/setup-python@v5
