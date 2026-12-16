@@ -17,7 +17,9 @@ jobs:
 
       - name: Extract project and detect directory
         run: |
-          if [ -f "telegram-hub-mobile.zip" ]; then
+          if [ -f "telegram-hub-mobile-v2.zip" ]; then
+            unzip -oq telegram-hub-mobile-v2.zip
+          elif [ -f "telegram-hub-mobile.zip" ]; then
             unzip -oq telegram-hub-mobile.zip
           fi
           if [ -f "telegram-hub-mobile/build.gradle.kts" ]; then
@@ -29,7 +31,7 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Python
+      - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -40,31 +42,67 @@ jobs:
           pip wheel telethon pyaes -w "${RUNNER_TEMP}/wheels"
           ls -la "${RUNNER_TEMP}/wheels"
 
-      - name: Patch AndroidManifest.xml and app/build.gradle.kts
+      - name: Configure Chaquopy wheels and verify MobileHubScreen
         run: |
-          MANIFEST="${PROJECT_DIR:-.}/app/src/main/AndroidManifest.xml"
-          if ! grep -q 'xmlns:tools=' "$MANIFEST"; then
-            sed -i 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">|' "$MANIFEST"
-          fi
-          if ! grep -q 'tools:replace=' "$MANIFEST"; then
-            sed -i 's|android:theme="@style/Theme.TelegramHubMobile">|android:theme="@style/Theme.TelegramHubMobile" tools:replace="android:allowBackup,android:label">|' "$MANIFEST"
-          fi
-
           GRADLE_FILE="${PROJECT_DIR:-.}/app/build.gradle.kts"
           sed -i 's/3\.12/3.11/g' "$GRADLE_FILE"
           sed -i '/--only-binary/d' "$GRADLE_FILE"
-          python3 - "$GRADLE_FILE" "${RUNNER_TEMP}/wheels" << 'EOF'
+          python3 - "$GRADLE_FILE" "${RUNNER_TEMP}/wheels" "${PROJECT_DIR:-.}/app/src/main/java/com/example/telegramhub/mobile/MobileHubScreen.kt" << 'EOF'
           import re, sys
-          path, wheels = sys.argv[1], sys.argv[2]
-          text = open(path, "r", encoding="utf-8").read()
-          if "--find-links" not in text:
-              text = re.sub(
+
+          gradle_path, wheels, screen_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+          g_text = open(gradle_path, "r", encoding="utf-8").read()
+          if "--find-links" not in g_text:
+              g_text = re.sub(
                   r'(pip\s*\{)',
                   r'\1\n            options("--find-links", "' + wheels + '")',
-                  text,
+                  g_text,
                   count=1
               )
-          open(path, "w", encoding="utf-8").write(text)
+          open(gradle_path, "w", encoding="utf-8").write(g_text)
+
+          # Ensure onOpenPythonScripts is wired to ToolsDashboardView (not HomeHubView/HubTopBar)
+          s_text = open(screen_path, "r", encoding="utf-8").read()
+          s_text = s_text.replace(
+              "                                    onOpenTelegramSetup = { actions.onOpenTelegramSetup(true) },\n"
+              "                                    onOpenPythonScripts = { actions.onOpenPythonScripts(true) },\n"
+              "                                    onOpenSyncManager = { actions.onOpenSyncManager(true) },\n"
+              "                                    onOpenRecycleBin",
+              "                                    onOpenTelegramSetup = { actions.onOpenTelegramSetup(true) },\n"
+              "                                    onOpenSyncManager = { actions.onOpenSyncManager(true) },\n"
+              "                                    onOpenRecycleBin"
+          )
+          s_text = s_text.replace(
+              "    onOpenTelegramSetup: () -> Unit,\n"
+              "    onOpenPythonScripts: () -> Unit,\n"
+              "    onOpenSyncManager: () -> Unit,\n"
+              "    onOpenSettings: () -> Unit\n)",
+              "    onOpenTelegramSetup: () -> Unit,\n"
+              "    onOpenSyncManager: () -> Unit,\n"
+              "    onOpenSettings: () -> Unit\n)"
+          )
+          if "onOpenPythonScripts = { actions.onOpenPythonScripts(true) }" not in s_text:
+              s_text = s_text.replace(
+                  "                                    onOpenTelegramSetup = { actions.onOpenTelegramSetup(true) },\n"
+                  "                                    onOpenSyncManager = { actions.onOpenSyncManager(true) },\n"
+                  "                                    onToggleTheme",
+                  "                                    onOpenTelegramSetup = { actions.onOpenTelegramSetup(true) },\n"
+                  "                                    onOpenPythonScripts = { actions.onOpenPythonScripts(true) },\n"
+                  "                                    onOpenSyncManager = { actions.onOpenSyncManager(true) },\n"
+                  "                                    onToggleTheme"
+              )
+          if "onOpenPythonScripts: () -> Unit," not in s_text:
+              s_text = s_text.replace(
+                  "    onOpenTelegramSetup: () -> Unit,\n"
+                  "    onOpenSyncManager: () -> Unit,\n"
+                  "    onToggleTheme",
+                  "    onOpenTelegramSetup: () -> Unit,\n"
+                  "    onOpenPythonScripts: () -> Unit,\n"
+                  "    onOpenSyncManager: () -> Unit,\n"
+                  "    onToggleTheme"
+              )
+          open(screen_path, "w", encoding="utf-8").write(s_text)
           EOF
 
       - name: Set up JDK 17
