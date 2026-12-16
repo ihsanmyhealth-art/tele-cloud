@@ -17,17 +17,18 @@ jobs:
 
       - name: Extract project and detect directory
         run: |
-          if [ -f "telegram-hub-mobile-v2.zip" ]; then
-            unzip -oq telegram-hub-mobile-v2.zip
-          elif [ -f "telegram-hub-mobile.zip" ]; then
-            unzip -oq telegram-hub-mobile.zip
+          ZIP_FILE=$(ls -1 telegram-hub-mobile*.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE"
+            unzip -oq "$ZIP_FILE"
           fi
           if [ -f "telegram-hub-mobile/build.gradle.kts" ]; then
             echo "PROJECT_DIR=telegram-hub-mobile" >> "$GITHUB_ENV"
           elif [ -f "build.gradle.kts" ]; then
             echo "PROJECT_DIR=." >> "$GITHUB_ENV"
           else
-            echo "Could not find build.gradle.kts"
+            echo "Could not find build.gradle.kts. Files in repo:"
+            ls -la
             exit 1
           fi
 
@@ -62,7 +63,6 @@ jobs:
               )
           open(gradle_path, "w", encoding="utf-8").write(g_text)
 
-          # Ensure onOpenPythonScripts is wired to ToolsDashboardView (not HomeHubView/HubTopBar)
           s_text = open(screen_path, "r", encoding="utf-8").read()
           s_text = s_text.replace(
               "                                    onOpenTelegramSetup = { actions.onOpenTelegramSetup(true) },\n"
